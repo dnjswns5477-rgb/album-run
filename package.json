@@ -1,0 +1,12 @@
+{
+  "name": "album-run",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "ALBUM RUN — 앨범런 아카이브 & 러닝타임 매칭기 (iOS Safari PWA)",
+  "scripts": {
+    "dev": "node scripts/preview.mjs --dir . --port 4173",
+    "build": "node scripts/build.mjs",
+    "preview": "node scripts/preview.mjs --dir dist --port 4173"
+  }
+}

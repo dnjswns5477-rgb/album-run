@@ -1,0 +1,5 @@
+node_modules/
+dist/
+album-run-standalone.html
+.DS_Store
+.env*

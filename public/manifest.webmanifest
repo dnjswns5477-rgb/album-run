@@ -1,0 +1,25 @@
+{
+  "name": "ALBUM RUN — 앨범런 아카이브 & 러닝타임 매칭기",
+  "short_name": "ALBUM RUN",
+  "description": "목표 러닝타임에 맞는 앨범을 매칭하고 완주 기록을 진열장에 보관하는 미니멀 러닝 아카이브",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0B0B0C",
+  "theme_color": "#0B0B0C",
+  "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

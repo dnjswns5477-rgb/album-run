@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="ko" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>ALBUM RUN — 앨범런 아카이브 &amp; 러닝타임 매칭기</title>
+  <meta name="description" content="목표 러닝타임에 꼭 맞는 앨범을 매칭하고 완주한 앨범을 나만의 진열장에 기록하는 미니멀 러닝 아카이브 웹앱" />
+
+  <!-- iOS Safari Home Screen / PWA Meta Tags -->
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="ALBUM RUN" />
+  <meta name="format-detection" content="telephone=no" />
+  <meta name="theme-color" content="#0B0B0C" id="meta-theme-color" />
+
+  <link rel="icon" type="image/png" href="./favicon.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+
+  <link rel="stylesheet" href="./src/styles/tokens.css" />
+  <link rel="stylesheet" href="./src/styles/app.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Top Header -->
+    <header class="app-header" role="banner">
+      <div class="header-brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+            <circle cx="12" cy="12" r="9.5" stroke="currentColor" stroke-width="1.6" opacity="0.35"/>
+            <path d="M5.2 17.8C6.6 13.8 8.8 11.4 12.2 10.6C15.5 9.8 17.5 8.1 19 5.5" stroke="var(--accent)" stroke-width="2.4" stroke-linecap="round"/>
+            <circle cx="12" cy="12" r="2.2" fill="currentColor"/>
+          </svg>
+        </span>
+        <h1 class="brand-title">ALBUM RUN</h1>
+      </div>
+
+      <div class="header-actions">
+        <button
+          id="btn-theme-toggle"
+          type="button"
+          class="icon-btn"
+          aria-label="테마 전환 (다크/라이트)"
+          title="테마 전환"
+        ></button>
+        <button
+          id="btn-settings-open"
+          type="button"
+          class="icon-btn"
+          aria-label="설정 및 백업 열기"
+          title="설정 및 백업"
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Scrollable Content -->
+    <main id="main-content" class="app-main" role="main" tabindex="-1"></main>
+
+    <!-- Bottom Tab Navigation (One-hand thumb friendly) -->
+    <nav class="tab-bar" role="navigation" aria-label="하단 메인 메뉴">
+      <button
+        id="tab-match"
+        type="button"
+        class="tab-item"
+        data-tab="match"
+        aria-current="false"
+      >
+        <span class="tab-icon" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="13" r="8"/>
+            <path d="M12 9v4l2.5 2.5"/>
+            <path d="M9 2h6"/>
+            <path d="M12 2v3"/>
+          </svg>
+        </span>
+        <span class="tab-label">매칭</span>
+      </button>
+
+      <button
+        id="tab-archive"
+        type="button"
+        class="tab-item is-active"
+        data-tab="archive"
+        aria-current="page"
+      >
+        <span class="tab-icon" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="7" height="7" rx="1.5"/>
+            <rect x="14" y="3" width="7" height="7" rx="1.5"/>
+            <rect x="3" y="14" width="7" height="7" rx="1.5"/>
+            <rect x="14" y="14" width="7" height="7" rx="1.5"/>
+          </svg>
+        </span>
+        <span class="tab-label">진열장</span>
+      </button>
+
+      <button
+        id="tab-add"
+        type="button"
+        class="tab-item tab-item--add"
+        data-tab="add"
+        aria-current="false"
+      >
+        <span class="tab-icon tab-icon--plus" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round">
+            <path d="M12 5v14M5 12h14"/>
+          </svg>
+        </span>
+        <span class="tab-label">추가</span>
+      </button>
+    </nav>
+
+    <!-- Sheet Overlay Container -->
+    <div id="sheet-root" class="sheet-root" hidden></div>
+
+    <!-- Toast Notification -->
+    <div id="toast-root" class="toast-root" role="status" aria-live="polite"></div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
