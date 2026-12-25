@@ -5,13 +5,13 @@ import {
   escapeHtml,
   TIME_FILTER_OPTIONS
 } from '../utils/format.js';
-import { DISCOVER_GENRES, discoverLiveAlbums } from '../utils/itunes.js';
+import { ALL_MUSIC_GENRES, fetchFiveMatchingAlbums } from '../utils/itunes.js';
 
 /**
  * Tab 1: 매칭 (오늘 뛸 앨범 고르기)
- * - Mode 1 ('discover'): Real-time all-music discovery across global/KR public catalog
- *   with exact tracklist runtime calculation, real official album covers, Spotify launch,
- *   and 1-tap save / complete to personal archive.
+ * - Mode 1 ('discover'): Live all-music matching across ALL albums in the music app,
+ *   fetching 5 verified real albums at a time with official covers & exact tracklist durations.
+ *   Tap "다른 5장 새로고침" anytime for endless new albums, or search ANY artist/genre/album.
  * - Mode 2 ('shelf'): Filter & match inside user's personal 진열장 archive.
  */
 export function renderMatchView(
@@ -22,67 +22,97 @@ export function renderMatchView(
   const timeOption =
     TIME_FILTER_OPTIONS.find((opt) => opt.id === state.matchTime) || TIME_FILTER_OPTIONS[2];
 
-  const triggerLiveDiscovery = async ({ append = false } = {}) => {
+  const loadFiveLiveAlbums = async ({ resetSeen = false } = {}) => {
     const token = (state.discoverReqToken || 0) + 1;
     state.discoverReqToken = token;
     state.discoverLoading = true;
     state.discoverError = '';
-    if (!append) {
-      state.discoverPool = [];
-      state.matchSelectedId = null;
+    state.discoverRelaxedFallback = false;
+    state.discoverBatch = [];
+    state.discoverCheckedCount = 0;
+    state.matchSelectedId = null;
+
+    if (resetSeen) {
+      state.discoverSeenIds.clear();
     }
+
     renderMatchView(container, { store, state, onOpenComplete, onOpenDetail, onShowToast });
 
+    const isCancelled = () => state.discoverReqToken !== token;
+
     try {
-      const { albums, usedSeeds } = await discoverLiveAlbums({
+      const { matched, checkedAll } = await fetchFiveMatchingAlbums({
         query: state.discoverQuery,
         genreId: state.discoverGenre,
-        recentSeeds: state.discoverRecentSeeds
+        timeOption,
+        unfinishedOnly: state.matchUnfinishedOnly,
+        isCompletedFn: (item) => {
+          const existing = store.findExistingMatch({
+            itunesId: item.collectionId,
+            artist: item.artist,
+            title: item.title
+          });
+          return Boolean(existing && existing.status === 'completed');
+        },
+        seenCollectionIds: state.discoverSeenIds,
+        usedSeeds: state.discoverUsedSeeds,
+        isCancelled,
+        onProgress: (partialMatched, partialChecked) => {
+          if (isCancelled()) return;
+          state.discoverCheckedCount = partialChecked.length;
+          if (partialMatched.length > 0) {
+            state.discoverBatch = partialMatched;
+            if (!state.matchSelectedId) {
+              state.matchSelectedId = partialMatched[0].id;
+            }
+            if (state.activeTab === 'match') {
+              renderMatchView(container, { store, state, onOpenComplete, onOpenDetail, onShowToast });
+            }
+          }
+        }
       });
 
-      if (state.discoverReqToken !== token) return;
-
-      for (const s of usedSeeds) state.discoverRecentSeeds.add(s);
-      if (state.discoverRecentSeeds.size > 16) state.discoverRecentSeeds.clear();
-
-      if (append) {
-        const existingIds = new Set(state.discoverPool.map((a) => a.id));
-        const fresh = albums.filter((a) => !existingIds.has(a.id));
-        state.discoverPool = [...state.discoverPool, ...fresh];
-        if (fresh.length === 0 && albums.length === 0) {
-          onShowToast('더 이상 새로운 앨범이 없습니다. 다른 키워드나 장르를 선택해보세요.');
-        } else if (fresh.length > 0) {
-          onShowToast(`실제 앨범 ${fresh.length}장을 추가로 불러왔습니다.`);
-        }
-      } else {
-        state.discoverPool = albums;
-        state.discoverLoadedOnce = true;
-      }
+      if (isCancelled()) return;
 
       state.discoverLoading = false;
-      state.discoverError = '';
+      state.discoverLoadedOnce = true;
+
+      if (matched.length > 0) {
+        state.discoverBatch = matched;
+        state.discoverRelaxedFallback = false;
+      } else if (checkedAll.length > 0) {
+        // Show up to 5 closest real albums if exact runtime bucket had 0 hits on this draw
+        state.discoverBatch = checkedAll.slice(0, 5);
+        state.discoverRelaxedFallback = true;
+      } else {
+        state.discoverBatch = [];
+        state.discoverError = state.discoverQuery
+          ? `'${state.discoverQuery}'에 해당하는 앨범을 찾지 못했습니다. 다른 검색어를 입력해보세요.`
+          : '앨범을 불러오지 못했습니다. 잠시 후 새로고침을 눌러주세요.';
+      }
     } catch {
-      if (state.discoverReqToken !== token) return;
+      if (isCancelled()) return;
       state.discoverLoading = false;
       state.discoverLoadedOnce = true;
       state.discoverError =
-        '음원 DB에 연결할 수 없습니다. 인터넷 연결을 확인하거나 "내 진열장" 매칭을 이용해보세요.';
+        '음원 검색 서버에 일시적으로 연결하지 못했습니다. 잠시 후 다시 눌러보거나 "내 진열장"을 이용해보세요.';
     }
 
-    renderMatchView(container, { store, state, onOpenComplete, onOpenDetail, onShowToast });
+    if (state.activeTab === 'match') {
+      renderMatchView(container, { store, state, onOpenComplete, onOpenDetail, onShowToast });
+    }
   };
 
-  // Auto-load live real albums the first time user enters Discover mode
+  // Auto-load first 5 live albums when opening 매칭 tab
   if (source === 'discover' && !state.discoverLoadedOnce && !state.discoverLoading) {
-    triggerLiveDiscovery({ append: false });
+    loadFiveLiveAlbums({ resetSeen: false });
     return;
   }
 
-  // Compute filtered list for active source
+  // Active matches list
   let matches = [];
   if (source === 'discover') {
-    matches = (state.discoverPool || []).filter((album) => {
-      if (!timeOption.match(album.durationMin)) return false;
+    matches = (state.discoverBatch || []).filter((album) => {
       if (state.matchUnfinishedOnly) {
         const existing = store.findExistingMatch(album);
         if (existing && existing.status === 'completed') return false;
@@ -112,6 +142,7 @@ export function renderMatchView(
     const existingInShelf = album.isLiveDiscovery ? store.findExistingMatch(album) : album;
     const isCompleted = existingInShelf?.status === 'completed';
     const isSaved = Boolean(existingInShelf);
+    const timeText = album.durationEstimated ? `약 ${album.durationMin}분` : `${album.durationMin}분`;
     const subMetaParts = [
       album.trackCount ? `${album.trackCount}곡` : null,
       album.releaseYear || null
@@ -138,13 +169,13 @@ export function renderMatchView(
           </button>
           <div class="match-hero-info">
             <div class="match-hero-badges">
-              <span class="runtime-pill">${album.durationMin}분</span>
+              <span class="runtime-pill">${escapeHtml(timeText)}</span>
               ${
                 isCompleted
                   ? `<span class="status-badge status-badge--completed">완주 완료</span>`
                   : isSaved
                     ? `<span class="status-badge status-badge--planned">진열장 담김</span>`
-                    : `<span class="status-badge status-badge--planned">${escapeHtml(subMetaParts.join(' · ') || '실시간 추천')}</span>`
+                    : `<span class="status-badge status-badge--planned">${escapeHtml(subMetaParts.join(' · ') || '공식 앨범')}</span>`
               }
             </div>
             <h2 class="match-hero-title">${escapeHtml(album.title)}</h2>
@@ -185,7 +216,6 @@ export function renderMatchView(
             id="btn-match-complete"
             type="button"
             class="btn btn--secondary btn--full"
-            data-complete-hero="true"
           >
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <polyline points="20 6 9 17 4 12"/>
@@ -205,11 +235,9 @@ export function renderMatchView(
     `;
   };
 
-  const discoverTotal = (state.discoverPool || []).length;
-
   container.innerHTML = `
     <div class="view-stack">
-      <!-- Source Switcher: All-Music Live Catalog vs Personal Shelf -->
+      <!-- Source Switcher -->
       <div class="segmented-control" role="tablist" aria-label="매칭 대상 선택">
         <button
           id="match-src-discover"
@@ -219,7 +247,7 @@ export function renderMatchView(
           aria-selected="${source === 'discover'}"
           data-match-source="discover"
         >
-          전체 음원 탐색
+          전체 음악 (5장씩)
         </button>
         <button
           id="match-src-shelf"
@@ -236,13 +264,13 @@ export function renderMatchView(
       ${
         source === 'discover'
           ? `
-            <!-- Free-Text All-Music Search Input -->
-            <form id="discover-search-form" class="search-row" aria-label="아티스트 또는 장르 전체 검색">
+            <!-- Free-Text Search Across Entire Music Catalog -->
+            <form id="discover-search-form" class="search-row" aria-label="전체 음악 아티스트·장르 검색">
               <input
                 id="input-discover-query"
                 type="search"
                 class="field-input"
-                placeholder="아티스트·장르 자유 검색 (예: 빈지노, 켄드릭, 락)"
+                placeholder="아티스트·앨범·장르 검색 (비우면 전체 랜덤)"
                 value="${escapeHtml(state.discoverQuery || '')}"
                 autocomplete="off"
               />
@@ -253,7 +281,7 @@ export function renderMatchView(
                 style="flex-shrink: 0; padding: 0 15px;"
                 ${state.discoverLoading ? 'disabled' : ''}
               >
-                ${state.discoverLoading ? '검색…' : '검색'}
+                검색
               </button>
             </form>
           `
@@ -287,18 +315,18 @@ export function renderMatchView(
       ${
         source === 'discover'
           ? `
-            <!-- Genre / Mood Quick Discovery Strip -->
-            <section aria-label="장르 및 무드 빠른 탐색">
+            <!-- All-Music Genre Filter -->
+            <section aria-label="장르 선택">
               <div class="section-header">
-                <h2 class="section-label">장르 · 무드 탐색</h2>
+                <h2 class="section-label">장르 탐색</h2>
                 ${
                   state.discoverQuery
                     ? `<button id="btn-clear-discover-query" type="button" class="section-meta" style="color: var(--accent-text); font-weight: 600;">검색어 지우기</button>`
-                    : `<span class="section-meta">실제 발매 앨범 기준</span>`
+                    : `<span class="section-meta">전체 음악앱 DB 대상</span>`
                 }
               </div>
-              <div class="mood-scroll" role="group" aria-label="장르 탐색 목록">
-                ${DISCOVER_GENRES.map(
+              <div class="mood-scroll" role="group" aria-label="장르 목록">
+                ${ALL_MUSIC_GENRES.map(
                   (g) => `
                     <button
                       type="button"
@@ -313,7 +341,7 @@ export function renderMatchView(
             </section>
           `
           : `
-            <!-- Personal Mood Tag Filter -->
+            <!-- Personal Shelf Mood Tags -->
             <section aria-label="무드 태그 필터">
               <div class="section-header">
                 <h2 class="section-label">무드 태그</h2>
@@ -349,7 +377,7 @@ export function renderMatchView(
           `
       }
 
-      <!-- Unfinished Toggle + Random Recommendation -->
+      <!-- Controls Row: Unfinished Toggle + Refresh 5 / Random -->
       <div class="match-controls-bar">
         <button
           id="toggle-unfinished-only"
@@ -361,53 +389,78 @@ export function renderMatchView(
           <span class="switch-track" aria-hidden="true">
             <span class="switch-thumb"></span>
           </span>
-          <span class="toggle-label">미완주 앨범만 보기</span>
+          <span class="toggle-label">미완주만</span>
         </button>
 
         <div style="display: flex; gap: 6px; flex-shrink: 0;">
+          ${
+            source === 'discover'
+              ? `
+                <button
+                  id="btn-refresh-five"
+                  type="button"
+                  class="btn-random"
+                  ${state.discoverLoading ? 'disabled' : ''}
+                >
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
+                  </svg>
+                  다른 5장
+                </button>
+              `
+              : ''
+          }
           <button
             id="btn-random-pick"
             type="button"
             class="btn-random"
-            ${matches.length === 0 && source === 'shelf' ? 'disabled' : ''}
+            ${matches.length === 0 ? 'disabled' : ''}
           >
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/>
               <polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/>
               <line x1="4" y1="4" x2="9" y2="9"/>
             </svg>
-            랜덤 추천
+            랜덤
           </button>
         </div>
       </div>
 
-      <!-- Loading / Error / Matched Results -->
+      <!-- Loading / Results -->
       ${
         source === 'discover' && state.discoverLoading && matches.length === 0
           ? `
             <div class="surface-card empty-state">
               <div class="loading-spinner" aria-hidden="true"></div>
-              <p class="empty-title">실제 앨범과 재생 시간을 불러오는 중…</p>
-              <p class="empty-desc">각 앨범의 실제 트랙 길이를 합산해 정확한 러닝타임을 계산하고 있습니다.</p>
+              <p class="empty-title">${timeOption.label} 구간 실제 앨범 5장 찾는 중…</p>
+              <p class="empty-desc">각 앨범의 실제 트랙 길이를 확인해 맞는 앨범부터 바로 보여드립니다.</p>
             </div>
           `
           : source === 'discover' && state.discoverError && matches.length === 0
             ? `
               <div class="surface-card empty-state">
-                <p class="empty-title">실시간 음원 검색에 실패했습니다</p>
+                <p class="empty-title">앨범을 불러오지 못했습니다</p>
                 <p class="empty-desc">${escapeHtml(state.discoverError)}</p>
                 <div style="display: flex; gap: 8px; flex-wrap: wrap; justify-content: center;">
-                  <button id="btn-discover-retry" type="button" class="btn btn--secondary btn--compact">다시 시도</button>
-                  <button id="btn-switch-to-shelf" type="button" class="btn btn--ghost btn--compact">내 진열장에서 고르기</button>
+                  <button id="btn-discover-retry" type="button" class="btn btn--primary btn--compact">다시 5장 불러오기</button>
+                  <button id="btn-switch-to-shelf" type="button" class="btn btn--secondary btn--compact">내 진열장 매칭</button>
                 </div>
               </div>
             `
             : selected
               ? `
+                ${
+                  source === 'discover' && state.discoverRelaxedFallback
+                    ? `<div class="pwa-tip-box" style="margin: -4px 0;">
+                         이번 탐색에서 ${escapeHtml(timeOption.rangeText)}에 딱 맞는 앨범이 없어 조회된 실제 앨범 <strong>${matches.length}장</strong>을 보여드립니다. <strong>'다른 5장'</strong>으로 다시 찾아볼 수 있어요.
+                       </div>`
+                    : ''
+                }
+
                 <section aria-label="매칭 결과">
                   <div class="section-header">
-                    <h2 class="section-label">오늘의 매칭</h2>
-                    <span class="section-meta">${matches.length}장 일치${source === 'discover' && discoverTotal > matches.length ? ` (탐색 ${discoverTotal}장 중)` : ''}</span>
+                    <h2 class="section-label">${source === 'discover' && state.discoverQuery ? `'${escapeHtml(state.discoverQuery)}' 검색 결과` : '오늘의 매칭'}</h2>
+                    <span class="section-meta">${source === 'discover' && state.discoverLoading ? `${matches.length}/5장 찾는 중…` : `${matches.length}장`}</span>
                   </div>
                   ${renderHero(selected)}
                 </section>
@@ -415,9 +468,9 @@ export function renderMatchView(
                 ${
                   matches.length > 1 || source === 'discover'
                     ? `
-                      <section aria-label="조건에 맞는 다른 앨범">
+                      <section aria-label="매칭된 앨범 목록">
                         <div class="section-header">
-                          <h2 class="section-label">조건 일치 목록</h2>
+                          <h2 class="section-label">추천 목록 (${matches.length}장)</h2>
                           <span class="section-meta">탭해서 선택</span>
                         </div>
                         <div class="candidate-list">
@@ -426,6 +479,9 @@ export function renderMatchView(
                               const cover = resolveCoverSrc(album);
                               const isCurrent = album.id === selected.id;
                               const existing = album.isLiveDiscovery ? store.findExistingMatch(album) : album;
+                              const timeLabel = album.durationEstimated
+                                ? `약 ${album.durationMin}분`
+                                : `${album.durationMin}분`;
                               return `
                                 <button
                                   type="button"
@@ -447,7 +503,7 @@ export function renderMatchView(
                                     <div class="candidate-artist">${escapeHtml(album.artist)}${album.trackCount ? ` · ${album.trackCount}곡` : ''}</div>
                                   </div>
                                   <div class="candidate-right">
-                                    <span class="candidate-time">${album.durationMin}분</span>
+                                    <span class="candidate-time">${escapeHtml(timeLabel)}</span>
                                     ${
                                       existing
                                         ? `<span class="status-badge ${existing.status === 'completed' ? 'status-badge--completed' : 'status-badge--planned'}">${existing.status === 'completed' ? '완주' : '예정'}</span>`
@@ -463,16 +519,16 @@ export function renderMatchView(
                         </div>
 
                         ${
-                          source === 'discover' && !state.discoverQuery
+                          source === 'discover'
                             ? `
                               <button
-                                id="btn-discover-more"
+                                id="btn-refresh-five-bottom"
                                 type="button"
                                 class="btn btn--secondary btn--full"
                                 style="margin-top: 10px;"
                                 ${state.discoverLoading ? 'disabled' : ''}
                               >
-                                ${state.discoverLoading ? '새로운 앨범 불러오는 중…' : '다른 실제 앨범 더 불러오기'}
+                                ${state.discoverLoading ? `실제 앨범 찾는 중… (${matches.length}/5)` : '새로운 실제 앨범 5장 새로고침'}
                               </button>
                             `
                             : ''
@@ -489,22 +545,9 @@ export function renderMatchView(
                       <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
                     </svg>
                   </div>
-                  <p class="empty-title">${timeOption.label} 범위에 일치하는 앨범이 없습니다</p>
-                  <p class="empty-desc">
-                    ${
-                      source === 'discover' && discoverTotal > 0
-                        ? `검색된 ${discoverTotal}장 중 ${timeOption.rangeText} 앨범이 없습니다. 시간대를 '전체'로 보거나 다른 앨범을 더 불러와 보세요.`
-                        : '러닝타임 범위를 넓히거나 다른 아티스트·장르를 검색해보세요.'
-                    }
-                  </p>
-                  <div style="display: flex; gap: 8px; flex-wrap: wrap; justify-content: center;">
-                    ${
-                      source === 'discover' && !state.discoverQuery
-                        ? `<button id="btn-empty-discover-more" type="button" class="btn btn--primary btn--compact">다른 앨범 더 찾기</button>`
-                        : ''
-                    }
-                    <button id="btn-reset-match-filters" type="button" class="btn btn--secondary btn--compact">전체 시간으로 보기</button>
-                  </div>
+                  <p class="empty-title">조건에 맞는 앨범이 없습니다</p>
+                  <p class="empty-desc">러닝타임이나 필터를 조정해보세요.</p>
+                  <button id="btn-reset-match-filters" type="button" class="btn btn--secondary btn--compact">필터 전체 초기화</button>
                 </div>
               `
       }
@@ -520,7 +563,7 @@ export function renderMatchView(
     });
   });
 
-  // Live Discover free-text search
+  // Search form
   const queryInput = container.querySelector('#input-discover-query');
   queryInput?.addEventListener('input', (e) => {
     state.discoverQuery = e.target.value;
@@ -528,32 +571,36 @@ export function renderMatchView(
 
   container.querySelector('#discover-search-form')?.addEventListener('submit', (e) => {
     e.preventDefault();
-    triggerLiveDiscovery({ append: false });
+    loadFiveLiveAlbums({ resetSeen: true });
   });
 
   container.querySelector('#btn-clear-discover-query')?.addEventListener('click', () => {
     state.discoverQuery = '';
-    triggerLiveDiscovery({ append: false });
+    loadFiveLiveAlbums({ resetSeen: false });
   });
 
-  // Genre chips (Discover mode)
+  // Genre chips
   container.querySelectorAll('[data-discover-genre]').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.discoverGenre = btn.dataset.discoverGenre;
       state.discoverQuery = '';
-      triggerLiveDiscovery({ append: false });
+      loadFiveLiveAlbums({ resetSeen: false });
     });
   });
 
-  // Runtime chips
+  // Runtime chips -> trigger fresh 5-album fetch in discover mode!
   container.querySelectorAll('[data-time]').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.matchTime = btn.dataset.time;
-      renderMatchView(container, { store, state, onOpenComplete, onOpenDetail, onShowToast });
+      if (source === 'discover') {
+        loadFiveLiveAlbums({ resetSeen: false });
+      } else {
+        renderMatchView(container, { store, state, onOpenComplete, onOpenDetail, onShowToast });
+      }
     });
   });
 
-  // Personal shelf mood chips
+  // Shelf mood tags
   container.querySelectorAll('[data-mood]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const mood = btn.dataset.mood;
@@ -567,23 +614,33 @@ export function renderMatchView(
     renderMatchView(container, { store, state, onOpenComplete, onOpenDetail, onShowToast });
   });
 
-  // Unfinished-only toggle
+  // Unfinished toggle
   container.querySelector('#toggle-unfinished-only')?.addEventListener('click', () => {
     state.matchUnfinishedOnly = !state.matchUnfinishedOnly;
     renderMatchView(container, { store, state, onOpenComplete, onOpenDetail, onShowToast });
   });
 
-  // Random recommendation
+  // Refresh 5 buttons
+  container.querySelector('#btn-refresh-five')?.addEventListener('click', () => {
+    loadFiveLiveAlbums({ resetSeen: false });
+  });
+  container.querySelector('#btn-refresh-five-bottom')?.addEventListener('click', () => {
+    loadFiveLiveAlbums({ resetSeen: false });
+  });
+  container.querySelector('#btn-discover-retry')?.addEventListener('click', () => {
+    loadFiveLiveAlbums({ resetSeen: false });
+  });
+  container.querySelector('#btn-switch-to-shelf')?.addEventListener('click', () => {
+    state.matchSource = 'shelf';
+    renderMatchView(container, { store, state, onOpenComplete, onOpenDetail, onShowToast });
+  });
+
+  // Random pick within current matches
   container.querySelector('#btn-random-pick')?.addEventListener('click', () => {
-    if (matches.length === 0) {
-      if (source === 'discover') {
-        triggerLiveDiscovery({ append: true });
-      }
-      return;
-    }
+    if (matches.length === 0) return;
     if (matches.length === 1) {
-      if (source === 'discover' && !state.discoverQuery) {
-        triggerLiveDiscovery({ append: true });
+      if (source === 'discover') {
+        loadFiveLiveAlbums({ resetSeen: false });
         return;
       }
       state.matchPulse = true;
@@ -599,7 +656,7 @@ export function renderMatchView(
     onShowToast(`추천: ${picked.artist} — ${picked.title} (${picked.durationMin}분)`);
   });
 
-  // Select candidate row
+  // Candidate row tap
   container.querySelectorAll('[data-select-id]').forEach((row) => {
     row.addEventListener('click', () => {
       state.matchSelectedId = row.dataset.selectId;
@@ -608,7 +665,7 @@ export function renderMatchView(
     });
   });
 
-  // Hero cover click -> detail if saved
+  // Hero actions
   const heroDetailBtn = container.querySelector('#btn-hero-detail');
   if (heroDetailBtn && heroDetailBtn.dataset.heroAction === 'detail') {
     heroDetailBtn.addEventListener('click', () => {
@@ -616,7 +673,6 @@ export function renderMatchView(
     });
   }
 
-  // Hero "오늘 이 앨범으로 완주 기록하기"
   container.querySelector('#btn-match-complete')?.addEventListener('click', () => {
     if (!selected) return;
     if (selected.isLiveDiscovery) {
@@ -627,7 +683,6 @@ export function renderMatchView(
     }
   });
 
-  // Hero "+ 내 진열장에 담기 (뛸 예정)"
   container.querySelector('#btn-hero-save-planned')?.addEventListener('click', () => {
     if (!selected) return;
     const saved = store.addAlbum({
@@ -648,20 +703,6 @@ export function renderMatchView(
     onOpenDetail(e.currentTarget.dataset.openSavedId);
   });
 
-  // Load more / Retry / Reset
-  container.querySelector('#btn-discover-more')?.addEventListener('click', () => {
-    triggerLiveDiscovery({ append: true });
-  });
-  container.querySelector('#btn-empty-discover-more')?.addEventListener('click', () => {
-    triggerLiveDiscovery({ append: true });
-  });
-  container.querySelector('#btn-discover-retry')?.addEventListener('click', () => {
-    triggerLiveDiscovery({ append: false });
-  });
-  container.querySelector('#btn-switch-to-shelf')?.addEventListener('click', () => {
-    state.matchSource = 'shelf';
-    renderMatchView(container, { store, state, onOpenComplete, onOpenDetail, onShowToast });
-  });
   container.querySelector('#btn-reset-match-filters')?.addEventListener('click', () => {
     state.matchTime = 'all';
     state.matchMood = '';

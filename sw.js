@@ -1,4 +1,4 @@
-const CACHE_NAME = 'album-run-cache-my2wb3mk';
+const CACHE_NAME = 'album-run-cache-my2x98xc';
 const APP_SHELL = [
   './',
   './index.html',

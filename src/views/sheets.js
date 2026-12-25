@@ -463,24 +463,33 @@ export function openQuickCompleteSheet(sheetRoot, { store, albumOrId, onClose, o
     </div>
 
     <form id="quick-complete-form" class="view-stack" style="gap: 12px;">
-      <div class="field-row-2">
-        <div class="field-group">
-          <label class="field-label" for="qc-date">완주 날짜</label>
-          <input id="qc-date" type="date" class="field-input" value="${escapeHtml(today)}" />
-        </div>
-        <div class="field-group">
-          <label class="field-label" for="qc-distance">거리 (km)</label>
-          <input
-            id="qc-distance"
-            type="number"
-            inputmode="decimal"
-            step="0.1"
-            min="0"
-            max="200"
-            class="field-input"
-            placeholder="5.5"
-            value="${escapeHtml(existing?.distanceKm ?? '')}"
-          />
+      <div class="field-group">
+        <label class="field-label" for="qc-distance">달린 거리 (km)</label>
+        <input
+          id="qc-distance"
+          type="number"
+          inputmode="decimal"
+          step="0.1"
+          min="0"
+          max="200"
+          class="field-input"
+          placeholder="예: 5.5"
+          value="${escapeHtml(existing?.distanceKm ?? '')}"
+        />
+        <div class="quick-mins" aria-label="빠른 거리 선택">
+          ${['3', '5', '7', '10']
+            .map(
+              (km) => `
+                <button
+                  type="button"
+                  class="mini-chip ${String(existing?.distanceKm ?? '') === km ? 'is-selected' : ''}"
+                  data-qc-km="${km}"
+                >
+                  ${km}km
+                </button>
+              `
+            )
+            .join('')}
         </div>
       </div>
 
@@ -492,6 +501,11 @@ export function openQuickCompleteSheet(sheetRoot, { store, albumOrId, onClose, o
           placeholder="오늘 러닝에서 가장 좋았던 트랙이나 호흡을 기록해보세요."
         >${escapeHtml(existing?.note || '')}</textarea>
       </div>
+
+      <div class="field-group">
+        <label class="field-label" for="qc-date">완주 날짜</label>
+        <input id="qc-date" type="date" class="field-input" value="${escapeHtml(today)}" />
+      </div>
     </form>
   `;
 
@@ -500,6 +514,24 @@ export function openQuickCompleteSheet(sheetRoot, { store, albumOrId, onClose, o
   `;
 
   mountSheetShell(sheetRoot, { title: '오늘의 완주 기록', bodyHtml, footerHtml, onClose });
+
+  sheetRoot.querySelectorAll('[data-qc-km]').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      const val = chip.dataset.qcKm;
+      const distEl = sheetRoot.querySelector('#qc-distance');
+      if (distEl) distEl.value = val;
+      sheetRoot.querySelectorAll('[data-qc-km]').forEach((c) => {
+        c.classList.toggle('is-selected', c.dataset.qcKm === val);
+      });
+    });
+  });
+
+  sheetRoot.querySelector('#qc-distance')?.addEventListener('input', (e) => {
+    const val = String(e.target.value);
+    sheetRoot.querySelectorAll('[data-qc-km]').forEach((c) => {
+      c.classList.toggle('is-selected', c.dataset.qcKm === val);
+    });
+  });
 
   sheetRoot.querySelector('#btn-qc-submit')?.addEventListener('click', () => {
     const runDate = sheetRoot.querySelector('#qc-date')?.value || today;
