@@ -1,7 +1,7 @@
 import { createSampleAlbums } from './data/sampleAlbums.js';
 import { generateCoverDataUrl, pickDeterministicPaletteId } from './utils/coverGenerator.js';
 import { generateId, getTodayISO } from './utils/format.js';
-import { hydrateOfficialCovers } from './utils/itunes.js';
+import { getCachedCover, hydrateOfficialCovers } from './utils/itunes.js';
 
 const STORAGE_KEYS = {
   ALBUMS: 'album_run_v1_albums',
@@ -74,6 +74,10 @@ function sanitizeAlbum(raw) {
 export function resolveCoverSrc(album) {
   if (album?.coverUrl && album.coverUrl.trim()) {
     return album.coverUrl.trim();
+  }
+  if (album?.itunesId) {
+    const cached = getCachedCover(album.itunesId);
+    if (cached) return cached;
   }
   return generateCoverDataUrl({
     title: album?.title,

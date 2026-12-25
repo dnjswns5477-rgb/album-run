@@ -16,21 +16,24 @@ const tabButtons = document.querySelectorAll('.tab-item[data-tab]');
 const uiState = {
   activeTab: 'archive',
   archiveSegment: 'completed',
-  matchSource: 'discover', // Default to real-time all-music discovery
+  matchSource: 'discover',
   matchTime: '30',
   matchMood: '',
   matchUnfinishedOnly: false,
   matchSelectedId: null,
   matchPulse: false,
   discoverQuery: '',
-  discoverGenre: 'khiphop',
-  discoverPool: [],
+  discoverGenre: 'all',
+  discoverBatch: [],
+  discoverCheckedCount: 0,
   discoverLoading: false,
   discoverLoadedOnce: false,
+  discoverRelaxedFallback: false,
   discoverError: '',
   discoverReqToken: 0,
-  discoverRecentSeeds: new Set(),
-  addDraft: createInitialAddDraft(),
+  discoverSeenIds: new Set(),
+  discoverUsedSeeds: new Set(),
+  addDraft: createInitialAddDraft('completed'),
   sheetOpen: false
 };
 
