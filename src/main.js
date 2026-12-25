@@ -14,13 +14,22 @@ const metaThemeColor = document.getElementById('meta-theme-color');
 const tabButtons = document.querySelectorAll('.tab-item[data-tab]');
 
 const uiState = {
-  activeTab: 'archive', // Default landing tab showcases the 5 sample albums immediately
+  activeTab: 'archive',
   archiveSegment: 'completed',
+  matchSource: 'discover', // Default to real-time all-music discovery
   matchTime: '30',
   matchMood: '',
   matchUnfinishedOnly: false,
   matchSelectedId: null,
   matchPulse: false,
+  discoverQuery: '',
+  discoverGenre: 'khiphop',
+  discoverPool: [],
+  discoverLoading: false,
+  discoverLoadedOnce: false,
+  discoverError: '',
+  discoverReqToken: 0,
+  discoverRecentSeeds: new Set(),
   addDraft: createInitialAddDraft(),
   sheetOpen: false
 };
@@ -83,11 +92,11 @@ function handleOpenDetail(albumId) {
   });
 }
 
-function handleOpenQuickComplete(albumId) {
+function handleOpenQuickComplete(albumOrId) {
   lockScrollForSheet();
   openQuickCompleteSheet(sheetRoot, {
     store,
-    albumId,
+    albumOrId,
     onClose: closeSheet,
     onShowToast: showToast,
     onCompleted: () => {
@@ -155,7 +164,7 @@ function renderActiveTab() {
   }
 }
 
-// Graceful global image fallback: if any external URL fails or offline, swap to generated SVG cover
+// Graceful global image fallback: only if an external image fails offline
 document.addEventListener(
   'error',
   (event) => {
@@ -205,9 +214,10 @@ store.subscribe(() => {
   renderActiveTab();
 });
 
-// Initial mount
+// Initial mount + auto-fetch official album covers
 applyTheme();
 renderActiveTab();
+store.hydrateCovers();
 
 // Register Service Worker for offline PWA shell caching
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {

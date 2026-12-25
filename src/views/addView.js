@@ -52,11 +52,11 @@ export function renderAddView(container, { store, state, onAlbumSaved, onShowToa
 
   container.innerHTML = `
     <div class="view-stack">
-      <!-- iTunes Search Auto-Fill Panel -->
-      <section class="surface-card search-panel" aria-label="iTunes 앨범 자동 검색">
+      <!-- Album Auto-Search Panel -->
+      <section class="surface-card search-panel" aria-label="앨범 자동 검색">
         <div class="section-header" style="margin-bottom: 0;">
-          <h2 class="section-label">앨범 자동 검색 (iTunes)</h2>
-          <span class="section-meta">커버·정보 자동 채우기</span>
+          <h2 class="section-label">앨범 자동 검색</h2>
+          <span class="section-meta">공식 표지 · 실제 재생시간 자동 입력</span>
         </div>
 
         <form id="itunes-search-form" class="search-row">
@@ -64,7 +64,7 @@ export function renderAddView(container, { store, state, onAlbumSaved, onShowToa
             id="input-itunes-query"
             type="search"
             class="field-input"
-            placeholder="아티스트 또는 앨범명 (예: 빈지노)"
+            placeholder="아티스트 또는 앨범명 (예: 빈지노, 창모)"
             value="${escapeHtml(draft.query)}"
             autocomplete="off"
           />
@@ -385,7 +385,7 @@ export function renderAddView(container, { store, state, onAlbumSaved, onShowToa
 
     draft.searching = true;
     draft.searchError = false;
-    draft.searchMessage = 'iTunes 한국 스토어에서 검색 중…';
+    draft.searchMessage = '공식 음원 DB에서 검색 중…';
     draft.results = [];
     renderAddView(container, { store, state, onAlbumSaved, onShowToast });
 
@@ -396,25 +396,28 @@ export function renderAddView(container, { store, state, onAlbumSaved, onShowToa
       if (results.length === 0) {
         draft.searchMessage = '검색 결과가 없습니다. 아래에서 직접 입력하거나 자동 커버를 사용해보세요.';
       } else {
-        draft.searchMessage = `${results.length}개의 앨범을 찾았습니다. 항목을 탭하면 자동 입력됩니다.`;
+        draft.searchMessage = `${results.length}개의 앨범을 찾았습니다. 항목을 탭하면 공식 표지와 정보가 자동 입력됩니다.`;
       }
     } catch {
       draft.searching = false;
       draft.searchError = true;
       draft.results = [];
       draft.searchMessage =
-        '오프라인이거나 iTunes API에 연결할 수 없습니다. 아래에서 이미지 URL을 직접 입력하거나 자동 생성 커버를 사용해보세요.';
+        '오프라인이거나 음원 검색에 연결할 수 없습니다. 아래에서 이미지 URL을 직접 입력하거나 자동 생성 커버를 사용해보세요.';
     }
     renderAddView(container, { store, state, onAlbumSaved, onShowToast });
   });
 
-  // Select iTunes result
+  // Select search result
   container.querySelectorAll('[data-itunes-index]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const idx = Number(btn.dataset.itunesIndex);
       const item = draft.results[idx];
       if (!item) return;
 
+      draft.itunesId = item.collectionId;
+      draft.trackCount = item.trackCount || null;
+      draft.releaseYear = item.releaseYear || '';
       draft.artist = item.artist;
       draft.title = item.title;
       if (item.coverUrl) {
@@ -422,17 +425,17 @@ export function renderAddView(container, { store, state, onAlbumSaved, onShowToa
         draft.coverUrl = item.coverUrl;
       }
       draft.results = [];
-      draft.searchMessage = `'${item.title}' 정보를 불러왔습니다.`;
+      draft.searchMessage = `'${item.title}' 공식 표지와 정보를 불러왔습니다. 재생 시간 계산 중…`;
       draft.searchError = false;
       renderAddView(container, { store, state, onAlbumSaved, onShowToast });
-      onShowToast('앨범 정보를 자동으로 채웠습니다.');
+      onShowToast('공식 앨범 표지와 정보를 자동으로 채웠습니다.');
 
-      // Non-blocking duration lookup
+      // Non-blocking exact tracklist duration lookup
       const estimatedMin = await lookupAlbumDurationMin(item.collectionId);
       if (estimatedMin && state.addDraft === draft) {
         draft.durationMin = String(estimatedMin);
-        const durEl = container.querySelector('#input-duration');
-        if (durEl) durEl.value = String(estimatedMin);
+        draft.searchMessage = `'${item.title}' 공식 표지 · 실제 재생시간(${estimatedMin}분) 자동 입력 완료`;
+        renderAddView(container, { store, state, onAlbumSaved, onShowToast });
       }
     });
   });
@@ -568,6 +571,9 @@ export function renderAddView(container, { store, state, onAlbumSaved, onShowToa
     }
 
     const saved = store.addAlbum({
+      itunesId: draft.itunesId || null,
+      trackCount: draft.trackCount || null,
+      releaseYear: draft.releaseYear || '',
       artist,
       title,
       durationMin,

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'album-run-cache-my2vwoe2';
+const CACHE_NAME = 'album-run-cache-my2wb3mk';
 const APP_SHELL = [
   './',
   './index.html',
@@ -7,11 +7,6 @@ const APP_SHELL = [
   './favicon.png',
   './icon-192.png',
   './icon-512.png',
-  './covers/beenzino.jpg',
-  './covers/changmo.jpg',
-  './covers/kidmilli.jpg',
-  './covers/bewhy.jpg',
-  './covers/esens.jpg',
   './src/styles/tokens.css',
   './src/styles/app.css',
   './src/main.js',
@@ -48,23 +43,20 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) {
-    // Always fetch cross-origin requests (e.g., iTunes Search API) directly
+    // Always fetch external music catalog & real artwork directly from network
     return;
   }
 
+  // Network-first for app shell so updates deploy immediately on iPhone Safari reload
   event.respondWith(
-    caches.match(request).then((cached) => {
-      const networkFetch = fetch(request)
-        .then((response) => {
-          if (response && response.status === 200 && response.type === 'basic') {
-            const clone = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
-          }
-          return response;
-        })
-        .catch(() => cached);
-
-      return cached || networkFetch;
-    })
+    fetch(request)
+      .then((response) => {
+        if (response && response.status === 200 && response.type === 'basic') {
+          const clone = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
+        }
+        return response;
+      })
+      .catch(() => caches.match(request))
   );
 });
