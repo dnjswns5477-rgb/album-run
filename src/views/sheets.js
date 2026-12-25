@@ -428,9 +428,14 @@ export function openAlbumDetailSheet(sheetRoot, { store, albumId, onClose, onSho
 
 /**
  * 2. Quick Complete Sheet ("오늘 이 앨범으로 완주 기록하기")
+ * Accepts either an existing albumId string OR a live-discovered album object.
  */
-export function openQuickCompleteSheet(sheetRoot, { store, albumId, onClose, onCompleted, onShowToast }) {
-  const album = store.getAlbumById(albumId);
+export function openQuickCompleteSheet(sheetRoot, { store, albumOrId, onClose, onCompleted, onShowToast }) {
+  const existing = typeof albumOrId === 'string'
+    ? store.getAlbumById(albumOrId)
+    : store.findExistingMatch(albumOrId || {});
+  const album = existing || (typeof albumOrId === 'object' ? albumOrId : null);
+
   if (!album) {
     onClose();
     return;
@@ -442,7 +447,13 @@ export function openQuickCompleteSheet(sheetRoot, { store, albumId, onClose, onC
   const bodyHtml = `
     <div class="detail-hero">
       <div class="cover-frame" style="width: 72px; height: 72px;">
-        <img src="${escapeHtml(cover)}" alt="${escapeHtml(album.title)} 커버" />
+        <img
+          src="${escapeHtml(cover)}"
+          alt="${escapeHtml(album.title)} 커버"
+          data-fallback-title="${escapeHtml(album.title)}"
+          data-fallback-artist="${escapeHtml(album.artist)}"
+          data-fallback-palette="${escapeHtml(album.coverPalette || 'ember')}"
+        />
       </div>
       <div class="detail-meta">
         <span class="runtime-pill" style="align-self: flex-start;">${album.durationMin}분</span>
@@ -468,7 +479,7 @@ export function openQuickCompleteSheet(sheetRoot, { store, albumId, onClose, onC
             max="200"
             class="field-input"
             placeholder="5.5"
-            value="${escapeHtml(album.distanceKm ?? '')}"
+            value="${escapeHtml(existing?.distanceKm ?? '')}"
           />
         </div>
       </div>
@@ -479,7 +490,7 @@ export function openQuickCompleteSheet(sheetRoot, { store, albumId, onClose, onC
           id="qc-note"
           class="field-textarea"
           placeholder="오늘 러닝에서 가장 좋았던 트랙이나 호흡을 기록해보세요."
-        >${escapeHtml(album.note || '')}</textarea>
+        >${escapeHtml(existing?.note || '')}</textarea>
       </div>
     </form>
   `;
@@ -495,10 +506,29 @@ export function openQuickCompleteSheet(sheetRoot, { store, albumId, onClose, onC
     const distanceKm = sheetRoot.querySelector('#qc-distance')?.value || '';
     const note = sheetRoot.querySelector('#qc-note')?.value || '';
 
-    const updated = store.markCompleted(album.id, { runDate, distanceKm, note });
+    let saved;
+    if (existing) {
+      saved = store.markCompleted(existing.id, { runDate, distanceKm, note });
+    } else {
+      saved = store.addAlbum({
+        itunesId: album.itunesId,
+        trackCount: album.trackCount,
+        releaseYear: album.releaseYear,
+        artist: album.artist,
+        title: album.title,
+        durationMin: album.durationMin,
+        status: 'completed',
+        tags: album.tags || ['힙합', '에너지'],
+        coverUrl: album.coverUrl || '',
+        runDate,
+        distanceKm,
+        note
+      });
+    }
+
     onClose();
     onShowToast(`'${album.title}' 완주 기록이 진열장에 저장되었습니다.`);
-    if (onCompleted && updated) onCompleted(updated);
+    if (onCompleted && saved) onCompleted(saved);
   });
 }
 

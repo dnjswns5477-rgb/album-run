@@ -1,12 +1,25 @@
 import { createSampleAlbums } from './data/sampleAlbums.js';
 import { generateCoverDataUrl, pickDeterministicPaletteId } from './utils/coverGenerator.js';
 import { generateId, getTodayISO } from './utils/format.js';
+import { hydrateOfficialCovers } from './utils/itunes.js';
 
 const STORAGE_KEYS = {
   ALBUMS: 'album_run_v1_albums',
+  SCHEMA: 'album_run_schema_version',
   THEME: 'album_run_v1_theme',
   VIEW_MODE: 'album_run_v1_view_mode'
 };
+
+const CURRENT_SCHEMA_VERSION = '2';
+
+// Old v1 sample IDs that used AI placeholder covers & unverified runtimes
+const LEGACY_SAMPLE_IDS = new Set([
+  'sample-beenzino-2426',
+  'sample-changmo-boyhood',
+  'sample-kidmilli-mv3',
+  'sample-bewhy-moviestar',
+  'sample-esens-anecdote'
+]);
 
 function sanitizeAlbum(raw) {
   const artist = String(raw?.artist || '').trim();
@@ -17,7 +30,11 @@ function sanitizeAlbum(raw) {
     ? [...new Set(raw.tags.map((t) => String(t).trim()).filter(Boolean))].slice(0, 10)
     : [];
   const coverPalette = raw?.coverPalette || pickDeterministicPaletteId(`${artist}-${title}`);
-  const coverUrl = String(raw?.coverUrl || '').trim();
+  let coverUrl = String(raw?.coverUrl || '').trim();
+  // Drop removed local AI placeholder paths cleanly
+  if (coverUrl.startsWith('./covers/')) {
+    coverUrl = '';
+  }
 
   const parsedDist = raw?.distanceKm !== '' && raw?.distanceKm !== null && raw?.distanceKm !== undefined
     ? Number(raw.distanceKm)
@@ -31,8 +48,15 @@ function sanitizeAlbum(raw) {
     : '';
   const note = status === 'completed' ? String(raw?.note || '').trim() : '';
 
+  const itunesId = raw?.itunesId ? Number(raw.itunesId) : null;
+  const trackCount = raw?.trackCount ? Number(raw.trackCount) : null;
+  const releaseYear = raw?.releaseYear ? String(raw.releaseYear) : '';
+
   return {
     id: String(raw?.id || generateId()),
+    itunesId: Number.isFinite(itunesId) ? itunesId : null,
+    trackCount: Number.isFinite(trackCount) ? trackCount : null,
+    releaseYear,
     artist,
     title,
     durationMin,
@@ -64,6 +88,7 @@ class AlbumStore {
     this.theme = this._loadTheme();
     this.archiveViewMode = this._loadViewMode();
     this.listeners = new Set();
+    this._hydrating = false;
   }
 
   subscribe(fn) {
@@ -78,17 +103,37 @@ class AlbumStore {
   _loadAlbums() {
     try {
       const raw = localStorage.getItem(STORAGE_KEYS.ALBUMS);
+      const schema = localStorage.getItem(STORAGE_KEYS.SCHEMA);
+
       if (raw === null) {
         const seeded = createSampleAlbums();
         this._persistAlbums(seeded);
+        localStorage.setItem(STORAGE_KEYS.SCHEMA, CURRENT_SCHEMA_VERSION);
         return seeded;
       }
+
       const parsed = JSON.parse(raw);
       if (!Array.isArray(parsed)) {
         const seeded = createSampleAlbums();
         this._persistAlbums(seeded);
+        localStorage.setItem(STORAGE_KEYS.SCHEMA, CURRENT_SCHEMA_VERSION);
         return seeded;
       }
+
+      // Migrate v1 legacy samples (which had AI placeholder covers) while preserving any user-added albums
+      if (schema !== CURRENT_SCHEMA_VERSION) {
+        const userCustom = parsed
+          .filter((item) => item && !LEGACY_SAMPLE_IDS.has(item.id))
+          .map(sanitizeAlbum);
+        const hadLegacy = parsed.some((item) => item && LEGACY_SAMPLE_IDS.has(item.id));
+        const migrated = hadLegacy
+          ? [...userCustom, ...createSampleAlbums()]
+          : parsed.map(sanitizeAlbum);
+        this._persistAlbums(migrated);
+        localStorage.setItem(STORAGE_KEYS.SCHEMA, CURRENT_SCHEMA_VERSION);
+        return migrated;
+      }
+
       return parsed.map(sanitizeAlbum);
     } catch {
       return createSampleAlbums();
@@ -100,6 +145,30 @@ class AlbumStore {
       localStorage.setItem(STORAGE_KEYS.ALBUMS, JSON.stringify(list));
     } catch {
       // Ignore quota errors cleanly
+    }
+  }
+
+  /**
+   * Fetch and persist real official album covers for any albums with missing coverUrl.
+   */
+  async hydrateCovers() {
+    if (this._hydrating) return;
+    const needsCover = this.albums.filter((a) => !a.coverUrl && (a.itunesId || (a.artist && a.title)));
+    if (needsCover.length === 0) return;
+
+    this._hydrating = true;
+    try {
+      const updates = await hydrateOfficialCovers(needsCover);
+      if (updates.size > 0) {
+        this.albums = this.albums.map((a) => {
+          const patch = updates.get(a.id);
+          return patch ? { ...a, ...patch } : a;
+        });
+        this._persistAlbums(this.albums);
+        this._emit();
+      }
+    } finally {
+      this._hydrating = false;
     }
   }
 
@@ -127,6 +196,20 @@ class AlbumStore {
 
   getAlbumById(id) {
     return this.albums.find((a) => a.id === id) || null;
+  }
+
+  findExistingMatch({ itunesId, artist, title }) {
+    if (itunesId) {
+      const byItunes = this.albums.find((a) => a.itunesId && Number(a.itunesId) === Number(itunesId));
+      if (byItunes) return byItunes;
+    }
+    const normA = String(artist || '').trim().toLowerCase();
+    const normT = String(title || '').trim().toLowerCase();
+    return (
+      this.albums.find(
+        (a) => a.artist.trim().toLowerCase() === normA && a.title.trim().toLowerCase() === normT
+      ) || null
+    );
   }
 
   getTheme() {
@@ -197,7 +280,13 @@ class AlbumStore {
   resetToSamples() {
     this.albums = createSampleAlbums();
     this._persistAlbums(this.albums);
+    try {
+      localStorage.setItem(STORAGE_KEYS.SCHEMA, CURRENT_SCHEMA_VERSION);
+    } catch {
+      // ignore
+    }
     this._emit();
+    this.hydrateCovers();
   }
 
   getSummaryStats() {
@@ -235,7 +324,7 @@ class AlbumStore {
   exportBackupJson() {
     const payload = {
       app: 'ALBUM RUN',
-      version: 1,
+      version: 2,
       exportedAt: new Date().toISOString(),
       albums: this.albums
     };
@@ -266,6 +355,7 @@ class AlbumStore {
     this.albums = valid;
     this._persistAlbums(this.albums);
     this._emit();
+    this.hydrateCovers();
     return valid.length;
   }
 }
